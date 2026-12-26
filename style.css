@@ -6,7 +6,7 @@ a:hover,button:hover{color:var(--ice)}
 :focus-visible{outline:2px solid #93d9ff;outline-offset:5px}
 header{position:relative;height:100svh;min-height:580px;isolation:isolate;overflow:hidden;background:#020306}
 .scene,canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
-.scene{inset:-2%;height:104%;width:104%;background:linear-gradient(0deg,#030508 1%,transparent 24%),linear-gradient(90deg,#010206b3,transparent 66%),url(sky.webp) 65% 50%/cover;transform:translate3d(var(--x,0),var(--y,0),0)}
+.scene{inset:-2%;height:104%;width:104%;background:linear-gradient(0deg,#030508 1%,transparent 24%),linear-gradient(90deg,#010206b3,transparent 66%),url(sky.webp) 77% 50%/cover;transform:translate3d(var(--x,0),var(--y,0),0)}
 nav,footer{display:flex;align-items:center;gap:clamp(16px,3vw,55px);padding:28px var(--edge);font:14px monospace}
 .brand{display:flex;gap:12px;align-items:center;margin-right:auto;font:bold 18px monospace;letter-spacing:-1px}
 .brand img{border-radius:50%}
@@ -32,6 +32,6 @@ section a{display:inline-block;margin:0 24px 8px 0;border-bottom:1px solid #5770
 h3{font-size:clamp(36px,4.6vw,82px);margin-top:16px;letter-spacing:-.065em}
 section p{color:#adb9c6;line-height:1.65;max-width:45ch;font-size:clamp(16px,1.35vw,22px);margin:20px 0 30px}
 footer{border-top:1px solid #242b34;padding-block:52px}
-@media(max-aspect-ratio:6/5){.scene{background:linear-gradient(0deg,#030508 2%,transparent 24%,transparent 55%,#020306 98%),url(sky.webp) 84% bottom/auto 75% no-repeat}.intro{top:18%}h1{font-size:14vw}}
+@media(max-aspect-ratio:6/5){.scene{background:linear-gradient(0deg,#030508 2%,transparent 24%,transparent 55%,#020306 98%),url(sky.webp) 81% bottom/auto 75% no-repeat}.intro{top:18%}h1{font-size:14vw}}
 @media(max-width:780px){article,article:nth-of-type(even){grid-template-columns:1fr;padding:44px 0}article:nth-of-type(even) .art{order:0}nav{font-size:12px;gap:14px}.brand{font-size:15px;gap:7px}.brand img{width:32px;height:32px}nav button{position:absolute;bottom:24px;right:6vw}.intro p{font-size:4.2vw}.explore{margin-top:22px}h2{margin-bottom:26px}footer{font-size:12px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}.art:hover img{transform:none}}
