@@ -13,6 +13,8 @@ enum Gate {
     Sub(usize, usize),
     Mul(usize, usize),
     Const(u32),
+    Bit(usize),
+    Equal(usize, usize),
 }
 
 pub mod language;
@@ -40,7 +42,7 @@ impl Program {
             if tokens.is_empty() {
                 continue;
             }
-            ensure!(wires.len() &lt; 66, &quot;at most 64 gates&quot;);
+            ensure!(wires.len() &lt; 258, &quot;at most 256 gates&quot;);
             let arg = |s: &amp;str| -&gt; Result&lt;usize&gt; {
                 ensure!(s.bytes().all(|b| b.is_ascii_digit()), &quot;invalid wire&quot;);
                 let id: usize = s.parse()?;
@@ -55,6 +57,8 @@ impl Program {
                         &quot;mul&quot; =&gt; Gate::Mul(a.min(b), a.max(b)),
                         &quot;add&quot; =&gt; Gate::Add(a.min(b), a.max(b)),
                         &quot;sub&quot; =&gt; Gate::Sub(a, b),
+                        &quot;bit&quot; if a == b =&gt; Gate::Bit(a),
+                        &quot;eq&quot; =&gt; Gate::Equal(a, b),
                         _ =&gt; bail!(&quot;line {}: invalid operator&quot;, i + 1),
                     }
                 }
@@ -79,7 +83,13 @@ impl Program {
     }
 
     pub fn constraints(&amp;self) -&gt; usize {
-        self.gates.len() + 1
+        self.gates.len()
+            + 1
+            + self
+                .gates
+                .iter()
+                .filter(|g| matches!(g, Gate::Bit(_) | Gate::Equal(..)))
+                .count()
     }
 
     fn trace(&amp;self, inputs: [Fr; 2]) -&gt; Vec&lt;Fr&gt; {
@@ -90,11 +100,28 @@ impl Program {
                 Gate::Mul(a, b) =&gt; values[a] * values[b],
                 Gate::Sub(a, b) =&gt; values[a] - values[b],
                 Gate::Const(n) =&gt; Fr::from(n),
+                Gate::Equal(a, _) | Gate::Bit(a) =&gt; values[a],
             });
         }
         values
     }
 
+    /// Check the witness before proving. The same conditions are enforced in R1CS.
+    pub fn checked_evaluate(&amp;self, inputs: [Fr; 2]) -&gt; Result&lt;Fr&gt; {
+        let values = self.trace(inputs);
+        for g in &amp;self.gates {
+            match *g {
+                Gate::Bit(a) =&gt; ensure!(
+                    values[a] == Fr::from(0u64) || values[a] == Fr::from(1u64),
+                    &quot;expected a bit&quot;
+                ),
+                Gate::Equal(a, b) =&gt; ensure!(values[a] == values[b], &quot;equality assertion failed&quot;),
+                _ =&gt; {}
+            }
+        }
+        Ok(values[self.output])
+    }
+    /// Arithmetic projection only. Use checked_evaluate for witness validation.
     pub fn evaluate(&amp;self, inputs: [Fr; 2]) -&gt; Fr {
         self.trace(inputs)[self.output]
     }
@@ -118,6 +145,14 @@ impl ConstraintSynthesizer&lt;Fr&gt; for Circuit {
                 Gate::Mul(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a], lc!() + vars[b], out)?,
                 Gate::Add(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a] + vars[b], one, out)?,
                 Gate::Sub(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a] - vars[b], one, out)?,
+                Gate::Bit(a) =&gt; {
+                    cs.enforce_constraint(lc!() + vars[a], lc!() + vars[a] - Variable::One, lc!())?;
+                    cs.enforce_constraint(lc!() + vars[a], one, out)?
+                }
+                Gate::Equal(a, b) =&gt; {
+                    cs.enforce_constraint(lc!() + vars[a] - vars[b], one.clone(), lc!())?;
+                    cs.enforce_constraint(lc!() + vars[a], one, out)?
+                }
                 Gate::Const(n) =&gt; {
                     cs.enforce_constraint(lc!() + (Fr::from(n), Variable::One), one, out)?
                 }
@@ -165,20 +200,30 @@ use ark_groth16::{prepare_verifying_key, Groth16, Proof, ProvingKey, VerifyingKe
 use ark_serialize::{CanonicalDeserialize, CanonicalSerialize};
 use axiom::{Circuit, Program};
 use rand::rngs::OsRng;
-use std::{env, fs, io::{Read, Write}, str::FromStr};
+use std::{
+    env, fs,
+    io::{Read, Write},
+    str::FromStr,
+};
 
 type Backend = Groth16&lt;Bls12_381&gt;;
 
 fn save(path: &amp;str, value: &amp;impl CanonicalSerialize) -&gt; Result&lt;()&gt; {
     let mut buf = Vec::new();
     value.serialize_compressed(&amp;mut buf)?;
-    fs::OpenOptions::new().create_new(true).write(true).open(path)?.write_all(&amp;buf)?;
+    fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)?
+        .write_all(&amp;buf)?;
     Ok(())
 }
 
 fn read&lt;T: CanonicalDeserialize&gt;(path: &amp;str) -&gt; Result&lt;T&gt; {
     let mut buf = Vec::new();
-    fs::File::open(path)?.take(4_194_305).read_to_end(&amp;mut buf)?;
+    fs::File::open(path)?
+        .take(4_194_305)
+        .read_to_end(&amp;mut buf)?;
     ensure!(buf.len() &lt;= 4_194_304, &quot;oversize input&quot;);
     let mut bytes = buf.as_slice();
     let result = T::deserialize_compressed(&amp;mut bytes)?;
@@ -187,9 +232,12 @@ fn read&lt;T: CanonicalDeserialize&gt;(path: &amp;str) -&gt; Result&lt;T&gt; {
 }
 
 fn field(s: &amp;str) -&gt; Result&lt;Fr&gt; {
-    ensure!(!s.is_empty() &amp;&amp; s.len()&lt;=77 &amp;&amp; s.bytes().all(|b| b.is_ascii_digit()), &quot;invalid scalar&quot;);
+    ensure!(
+        !s.is_empty() &amp;&amp; s.len() &lt;= 77 &amp;&amp; s.bytes().all(|b| b.is_ascii_digit()),
+        &quot;invalid scalar&quot;
+    );
     let x = Fr::from_str(s).map_err(|_| anyhow::anyhow!(&quot;invalid scalar&quot;))?;
-    ensure!(s==&quot;0&quot; || x.to_string()==s, &quot;expected canonical decimal&quot;);
+    ensure!(s == &quot;0&quot; || x.to_string() == s, &quot;expected canonical decimal&quot;);
     Ok(x)
 }
 
@@ -197,40 +245,64 @@ fn main() -&gt; Result&lt;()&gt; {
     let args: Vec&lt;_&gt; = env::args().skip(1).collect();
     let program = |file: &amp;str| Program::compile(&amp;fs::read_to_string(file)?);
     match args.as_slice() {
-        [cmd, file] if cmd==&quot;compile&quot; =&gt; {
+        [cmd, file] if cmd == &quot;compile&quot; =&gt; {
             let p = program(file)?;
-            println!(&quot;{} source gates, {} constraints including output&quot;,p.original,p.constraints());
+            println!(
+                &quot;{} source gates, {} constraints including output&quot;,
+                p.original,
+                p.constraints()
+            );
         }
-        [cmd, file, pk, vk] if cmd==&quot;setup&quot; =&gt; {
+        [cmd, file, pk, vk] if cmd == &quot;setup&quot; =&gt; {
             let zero = Fr::from(0u64);
-            let c = Circuit(program(file)?, [zero;2], zero);
+            let c = Circuit(program(file)?, [zero; 2], zero);
             let key = Backend::generate_random_parameters_with_reduction(c, &amp;mut OsRng)?;
-            save(pk,&amp;key)?;
-            save(vk,&amp;key.vk)?;
+            save(pk, &amp;key)?;
+            save(vk, &amp;key.vk)?;
         }
-        [cmd, file, pk, proof] if cmd==&quot;prove&quot; =&gt; {
+        [cmd, file, pk, proof] if cmd == &quot;prove&quot; =&gt; {
             let p = program(file)?;
-            let line = std::io::stdin().lines().next().transpose()?.unwrap_or_default();
+            let line = std::io::stdin()
+                .lines()
+                .next()
+                .transpose()?
+                .unwrap_or_default();
             let words: Vec&lt;_&gt; = line.split_whitespace().collect();
-            ensure!(words.len()==2, &quot;provide two decimal inputs on stdin&quot;);
+            ensure!(words.len() == 2, &quot;provide two decimal inputs on stdin&quot;);
             let input = [field(words[0])?, field(words[1])?];
-            let y = p.evaluate(input);
+            let y = p.checked_evaluate(input)?;
             let key: ProvingKey&lt;Bls12_381&gt; = read(pk)?;
             let proof_obj = Backend::create_random_proof_with_reduction(
-                Circuit(p,input,y), &amp;key, &amp;mut OsRng)?;
-            ensure!(Backend::verify_proof(&amp;prepare_verifying_key(&amp;key.vk),&amp;proof_obj,&amp;[y])?,
-                    &quot;proof did not verify against this key&quot;);
-            save(proof,&amp;proof_obj)?;
-            println!(&quot;{}&quot;,if y==Fr::from(0u64) { &quot;0&quot;.to_string() } else { y.to_string() });
+                Circuit(p, input, y),
+                &amp;key,
+                &amp;mut OsRng,
+            )?;
+            ensure!(
+                Backend::verify_proof(&amp;prepare_verifying_key(&amp;key.vk), &amp;proof_obj, &amp;[y])?,
+                &quot;proof did not verify against this key&quot;
+            );
+            save(proof, &amp;proof_obj)?;
+            println!(
+                &quot;{}&quot;,
+                if y == Fr::from(0u64) {
+                    &quot;0&quot;.to_string()
+                } else {
+                    y.to_string()
+                }
+            );
         }
-        [cmd,vk,proof,y] if cmd==&quot;verify&quot; =&gt; {
+        [cmd, vk, proof, y] if cmd == &quot;verify&quot; =&gt; {
             let key: VerifyingKey&lt;Bls12_381&gt; = read(vk)?;
             let pi: Proof&lt;Bls12_381&gt; = read(proof)?;
-            ensure!(Backend::verify_proof(&amp;prepare_verifying_key(&amp;key),&amp;pi,&amp;[field(y)?])?,
-                    &quot;proof rejected&quot;);
+            ensure!(
+                Backend::verify_proof(&amp;prepare_verifying_key(&amp;key), &amp;pi, &amp;[field(y)?])?,
+                &quot;proof rejected&quot;
+            );
             println!(&quot;Verified&quot;);
         }
-        _ =&gt; bail!(&quot;axiom compile FILE | setup FILE PK VK | prove FILE PK PROOF | verify VK PROOF OUTPUT&quot;)
+        _ =&gt; bail!(
+            &quot;axiom compile FILE | setup FILE PK VK | prove FILE PK PROOF | verify VK PROOF OUTPUT&quot;
+        ),
     }
     Ok(())
 }

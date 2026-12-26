@@ -4,9 +4,13 @@ const source=el('source'),share=el('share'),save=el('save');
 const examples=[source.value,'mul 0 0\nmul 2 0\nmul 1 1\nmul 4 1\nadd 3 5','add 0 1\nadd 1 0\nmul 2 3',
   'let delta = x - y\nreturn delta^2 + 3*x*y',
   'let t = x + 2*y\nreturn t^3 - 5*t + 7',
-  'let a = x^2\nlet b = y^2\nreturn (a + b)^2 - 4*a*b'];
+  'let a = x^2\nlet b = y^2\nreturn (a + b)^2 - 4*a*b',
+  'let flag = bit(x)\nreturn select(flag, y^2, y + 1)',
+  'let choice = xor(x, y)\nreturn assert_eq(choice, 1)',
+  'return dot(x, 2, y, 3, x+y, 4)',
+  'return product(x, y, sum(x, y, 1))'];
 let selected=null;
-const op=n=>n.op==='mul'?'×':n.op==='sub'?'−':'+';
+const op=n=>({mul:'×',sub:'−',add:'+',eq:'=',bit:'bit'})[n.op];
 const describe=n=>n.left?'w'+n.left.id+' '+op(n)+' w'+n.right.id:n.op==='const'?'constant':'input';
 function draw(circuit,wire){
   const selectedNode=circuit.wires[wire];
@@ -60,9 +64,9 @@ function refresh(){
   try{
     const c=evaluate(source.value,el('x').value,el('y').value,share.checked);
     el('expanded').textContent=c.program.split('\n').map((line,i)=>'w'+(i+2)+'  '+line).join('\n');
-    const raw=c.wires.length-1;
+    const raw=c.unshared;
     const domain=n=>2**Math.ceil(Math.log2(n+2));
-    const saved=240*(raw-c.constraints)+48*(domain(raw)-domain(c.constraints));
+    const saved=240*(c.wires.length-c.nodes.length)+48*(domain(raw)-domain(c.constraints));
     el('cost').textContent='Evaluation domain '+domain(raw)+' → '+domain(c.constraints)+' · predicted key savings '+saved+' B';
     c.wires.forEach((n,i)=>{
       const row=document.createElement('button');row.className='row';
@@ -78,7 +82,10 @@ function refresh(){
     save.disabled=false;
   }catch(error){el('status').textContent=error.message;save.disabled=true}
 }
-el('example').onchange=e=>{source.value=examples[e.target.selectedIndex];selected=null;refresh()};
+el('example').onchange=e=>{const i=e.target.selectedIndex;
+  source.value=examples[i];
+  [el('x').value,el('y').value]=i===6?['1','4']:i===7?['1','0']:['3','4'];
+  selected=null;refresh()};
 source.oninput=()=>{selected=null;refresh()};
 for(const id of ['x','y','share'])el(id).oninput=refresh;
 save.onclick=()=>{

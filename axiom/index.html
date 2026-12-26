@@ -9,17 +9,17 @@
 <p style="max-width:71ch;margin:0 0 2rem">Axiom lets you prove that you know two inputs that give a public result. The first example computes 2 × 3² + 4² = 34. Generate a Groth16 proof here, then try verifying it against 35. <a href="#lab">Proof desk ↓</a></p><div class="bench">
 <section class="editor">
 <label for="example">Program</label>
-<select id="example"><option>Repeated square</option><option>Sum of cubes</option><option>Squared sum</option><option>Squared difference</option><option>Cubic polynomial</option><option>Difference of powers</option></select>
+<select id="example"><option>Repeated square</option><option>Sum of cubes</option><option>Squared sum</option><option>Squared difference</option><option>Cubic polynomial</option><option>Difference of powers</option><option>Conditional payout</option><option>Exclusive choice</option><option>Weighted sum</option><option>Balanced product</option></select>
 <label for="source">Source · .ax</label>
 <textarea id="source" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off">mul 0 0
 mul 1 1
 add 2 3
 mul 0 0
 add 4 5</textarea>
-<div class="pair"><label>Wire 0<input id="x" inputmode="numeric" value="3"></label><label>Wire 1<input id="y" inputmode="numeric" value="4"></label></div>
+<div class="pair"><label>x · wire 0<input id="x" inputmode="numeric" value="3"></label><label>y · wire 1<input id="y" inputmode="numeric" value="4"></label></div>
 <p class="hint">Use x and y in expressions or wires 0 and 1 in legacy programs.</p>
 <details><summary>Writing a program</summary><p>Assign once with let. Finish with return. Use +, − (type -), *, parentheses and ^1 through ^32. Constants are unsigned 32-bit integers. # starts a comment. All values wrap in the field.</p><pre>let d = x - y
-return d^2 + 1</pre><p>Up to 64 gates after expansion. Keep wire instructions and expressions in separate programs.</p></details>
+return d^2 + 1</pre><p>Up to 256 gates after expansion. Use bit(x) to enforce 0 or 1, xor(x,y) for two bits, select(flag,yes,no) to choose a value, and assert_eq(a,b) to enforce equality. Both branches must satisfy all checks. Use sum, product or dot with up to 64 arguments. Dot multiplies adjacent pairs and adds the products. Keep wire instructions and expressions in separate programs.</p></details>
 <button id="prove">Generate proof →</button><p class="hint">Fresh local setup · shared gates · sample inputs only. Your inputs are visible in this notebook.</p><button id="save">Download source ↓</button>
 </section>
 <section class="drawing">
@@ -40,7 +40,7 @@ return d^2 + 1</pre><p>Up to 64 gates after expansion. Keep wire instructions an
 <section><h2>Wire ledger</h2><p class="hint">Choose a row to trace its inputs.</p><div id="ledger"></div></section>
 <section><h2>Public output</h2><output id="answer"></output>
 <p id="count"></p><p id="cost"></p><details><summary>Expanded wire program</summary><pre id="expanded"></pre></details>
-<details><summary>How to read this circuit</summary><p>The two initial wires hold field values. <code>mul 0 1</code> multiplies them. <code>add 2 0</code> adds the first input to that product. The last source line is the output. The red path follows your selected wire.</p><p>Each distinct gate consumes one constraint, plus one for the public output. The Rust compiler always shares duplicates. Uncheck sharing to compare the unoptimized layout.</p></details>
+<details><summary>How to read this circuit</summary><p>The two initial wires hold field values. <code>mul 0 1</code> multiplies them. <code>add 2 0</code> adds the first input to that product. The last source line is the output. The red path follows your selected wire.</p><p>Each gate binds its output. Boolean and equality checks add one more constraint each. A final constraint binds the public result. The Rust compiler always shares duplicates. Uncheck sharing to compare the unoptimized layout.</p></details>
 <details><summary>Use the Rust CLI</summary><p>For CLI proving, download the circuit. No witness is included in the download. In the <a href="https://github.com/0x90-codes/axiom">Rust repository</a>, move your download to the project root. Use fresh key paths for each setup.</p>
 <pre>cargo build --release
 a=target/release/axiom
