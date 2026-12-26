@@ -1,10 +1,13 @@
-import {compile} from './engine.mjs';
+import {evaluate} from './language.mjs';
 const el=id=>document.getElementById(id);
 const source=el('source'),share=el('share'),save=el('save');
-const examples=[source.value,'mul 0 0\nmul 2 0\nmul 1 1\nmul 4 1\nadd 3 5','add 0 1\nadd 1 0\nmul 2 3'];
+const examples=[source.value,'mul 0 0\nmul 2 0\nmul 1 1\nmul 4 1\nadd 3 5','add 0 1\nadd 1 0\nmul 2 3',
+  'let delta = x - y\nreturn delta^2 + 3*x*y',
+  'let t = x + 2*y\nreturn t^3 - 5*t + 7',
+  'let a = x^2\nlet b = y^2\nreturn (a + b)^2 - 4*a*b'];
 let selected=null;
-const op=n=>n.op==='mul'?'×':'+';
-const describe=n=>n.left?'w'+n.left.id+' '+op(n)+' w'+n.right.id:'input';
+const op=n=>n.op==='mul'?'×':n.op==='sub'?'−':'+';
+const describe=n=>n.left?'w'+n.left.id+' '+op(n)+' w'+n.right.id:n.op==='const'?'constant':'input';
 function draw(circuit,wire){
   const selectedNode=circuit.wires[wire];
   const path=new Set();
@@ -53,9 +56,14 @@ function draw(circuit,wire){
   [...el('ledger').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===wire)));
 }
 function refresh(){
-  for(const id of ['ledger','plot','count','answer'])el(id).replaceChildren();
+  for(const id of ['ledger','plot','count','answer','expanded','cost'])el(id).replaceChildren();
   try{
-    const c=compile(source.value,el('x').value,el('y').value,share.checked);
+    const c=evaluate(source.value,el('x').value,el('y').value,share.checked);
+    el('expanded').textContent=c.program.split('\n').map((line,i)=>'w'+(i+2)+'  '+line).join('\n');
+    const raw=c.wires.length-1;
+    const domain=n=>2**Math.ceil(Math.log2(n+2));
+    const saved=240*(raw-c.constraints)+48*(domain(raw)-domain(c.constraints));
+    el('cost').textContent='Evaluation domain '+domain(raw)+' → '+domain(c.constraints)+' · predicted key savings '+saved+' B';
     c.wires.forEach((n,i)=>{
       const row=document.createElement('button');row.className='row';
       for(const [tag,value] of [['b','w'+i],['em',i===n.id?describe(n):'reuse w'+n.id],['strong',n.value]]){

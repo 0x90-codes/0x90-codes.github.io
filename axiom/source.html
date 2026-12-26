@@ -1,11 +1,21 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inside Axiom · Axiom</title><link rel="stylesheet" href="paper.css?v=2"><style>main{max-width:950px;margin:3em auto}h1{font-size:clamp(46px,7vw,92px);margin-bottom:.5em}h2{margin:1.3em 0 .4em}p{max-width:68ch;margin-bottom:1em}pre{background:#ebe8dc;overflow:auto;padding:1em;font:14px/1.65 monospace;white-space:pre;color:#20251f}main a{color:var(--red)}</style><body><header style="flex-wrap:wrap"><a href="index.html">01 / Circuit</a><a href="proof.html">02 / Verify files</a><a href="source.html">03 / Read code</a><a href="https://github.com/0x90-codes/axiom/tree/main/src">Rust on GitHub ↗</a></header><main><h1>Inside Axiom<span>.</span></h1><p><a href="https://github.com/0x90-codes/axiom/blob/main/src/browser.rs">Browser prover and verifier ↗</a> · <a href="https://github.com/0x90-codes/axiom/blob/main/web/worker.mjs">Web Worker ↗</a></p><p>These are the Rust files behind the command line. Start with <code>Program::compile</code> to follow how wire numbers become gates. Then look at <code>generate_constraints</code> to see how each gate becomes an equation.</p><a href="#cli">Jump to proof generation ↓</a><h2 id="compiler">Circuit compiler</h2><a href="https://github.com/0x90-codes/axiom/blob/main/src/lib.rs">src/lib.rs ↗</a><pre tabindex="0"><code>//! Two private field elements, a straight-line arithmetic program and one public output.
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inside Axiom · Axiom</title><link rel="stylesheet" href="paper.css?v=2"><style>main{max-width:950px;margin:3em auto}h1{font-size:clamp(46px,7vw,92px);margin-bottom:.5em}h2{margin:1.3em 0 .4em}p{max-width:68ch;margin-bottom:1em}pre{background:#ebe8dc;overflow:auto;padding:1em;font:14px/1.65 monospace;white-space:pre;color:#20251f}main a{color:var(--red)}</style><body><header style="flex-wrap:wrap"><a href="index.html">01 / Circuit</a><a href="proof.html">02 / Verify files</a><a href="source.html">03 / Read code</a><a href="study.html">04 / Benchmarks</a><a href="https://github.com/0x90-codes/axiom/tree/main/src">Rust on GitHub ↗</a></header><main><h1>Inside Axiom<span>.</span></h1><p><a href="https://github.com/0x90-codes/axiom/blob/main/src/language.rs">Expression parser ↗</a> · <a href="https://github.com/0x90-codes/axiom/blob/main/src/browser.rs">Browser prover and verifier ↗</a> · <a href="https://github.com/0x90-codes/axiom/blob/main/web/worker.mjs">Web Worker ↗</a></p><p>These are the Rust files behind the command line. Start with <code>Program::compile</code> to follow how wire numbers become gates. Then look at <code>generate_constraints</code> to see how each gate becomes an equation.</p><a href="#cli">Jump to proof generation ↓</a><h2 id="compiler">Circuit compiler</h2><a href="https://github.com/0x90-codes/axiom/blob/main/src/lib.rs">src/lib.rs ↗</a><pre tabindex="0"><code>//! Two private field elements, a straight-line arithmetic program and one public output.
 use anyhow::{bail, ensure, Result};
 use ark_bls12_381::Fr;
-use ark_relations::{lc, r1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError, Variable}};
+use ark_relations::{
+    lc,
+    r1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError, Variable},
+};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
-struct Gate(bool, usize, usize);
+enum Gate {
+    Add(usize, usize),
+    Sub(usize, usize),
+    Mul(usize, usize),
+    Const(u32),
+}
+
+pub mod language;
 
 #[derive(Clone)]
 pub struct Program {
@@ -16,66 +26,108 @@ pub struct Program {
 
 impl Program {
     pub fn compile(source: &amp;str) -&gt; Result&lt;Self&gt; {
+        Self::compile_policy(source, true)
+    }
+
+    /// Disable sharing only for controlled comparisons of equivalent circuits.
+    pub fn compile_policy(source: &amp;str, share: bool) -&gt; Result&lt;Self&gt; {
+        let source = language::lower(source)?;
         let mut gates = Vec::new();
         let mut seen = HashMap::new();
         let mut wires = vec![0usize, 1];
         for (i, line) in source.lines().enumerate() {
             let tokens: Vec&lt;_&gt; = line.split_whitespace().collect();
-            if tokens.is_empty() { continue; }
-            ensure!(wires.len() &lt; 66, "at most 64 gates");
-            ensure!(tokens.len() == 3, "line {}: expected op left right", i+1);
-            let mul = match tokens[0] {
-                "mul" =&gt; true, "add" =&gt; false, _ =&gt; bail!("line {}: expected add or mul", i+1)
-            };
+            if tokens.is_empty() {
+                continue;
+            }
+            ensure!(wires.len() &lt; 66, &quot;at most 64 gates&quot;);
             let arg = |s: &amp;str| -&gt; Result&lt;usize&gt; {
-                ensure!(s.bytes().all(|b| b.is_ascii_digit()), "invalid wire");
+                ensure!(s.bytes().all(|b| b.is_ascii_digit()), &quot;invalid wire&quot;);
                 let id: usize = s.parse()?;
-                ensure!(id &lt; wires.len(), "line {}: unknown wire", i+1);
+                ensure!(id &lt; wires.len(), &quot;line {}: unknown wire&quot;, i + 1);
                 Ok(wires[id])
             };
-            let (a,b) = (arg(tokens[1])?, arg(tokens[2])?);
-            let gate = Gate(mul, a.min(b), a.max(b));
-            let id = *seen.entry(gate).or_insert_with(|| {
+            let gate = match tokens.as_slice() {
+                [&quot;const&quot;, n] if n.bytes().all(|c| c.is_ascii_digit()) =&gt; Gate::Const(n.parse()?),
+                [op, left, right] =&gt; {
+                    let (a, b) = (arg(left)?, arg(right)?);
+                    match *op {
+                        &quot;mul&quot; =&gt; Gate::Mul(a.min(b), a.max(b)),
+                        &quot;add&quot; =&gt; Gate::Add(a.min(b), a.max(b)),
+                        &quot;sub&quot; =&gt; Gate::Sub(a, b),
+                        _ =&gt; bail!(&quot;line {}: invalid operator&quot;, i + 1),
+                    }
+                }
+                _ =&gt; bail!(&quot;line {}: invalid instruction&quot;, i + 1),
+            };
+            let id = if share &amp;&amp; seen.contains_key(&amp;gate) {
+                seen[&amp;gate]
+            } else {
                 gates.push(gate);
-                gates.len()+1
-            });
+                let id = gates.len() + 1;
+                seen.insert(gate, id);
+                id
+            };
             wires.push(id);
         }
-        ensure!(!gates.is_empty(), "empty circuit");
-        Ok(Self { gates, output: *wires.last().unwrap(), original: wires.len()-2 })
+        ensure!(!gates.is_empty(), &quot;empty circuit&quot;);
+        Ok(Self {
+            gates,
+            output: *wires.last().unwrap(),
+            original: wires.len() - 2,
+        })
     }
 
-    pub fn constraints(&amp;self) -&gt; usize { self.gates.len()+1 }
+    pub fn constraints(&amp;self) -&gt; usize {
+        self.gates.len() + 1
+    }
 
-    fn trace(&amp;self, inputs: [Fr;2]) -&gt; Vec&lt;Fr&gt; {
+    fn trace(&amp;self, inputs: [Fr; 2]) -&gt; Vec&lt;Fr&gt; {
         let mut values = inputs.to_vec();
-        for &amp;Gate(mul, a, b) in &amp;self.gates {
-            values.push(if mul { values[a]*values[b] } else { values[a]+values[b] });
+        for &amp;gate in &amp;self.gates {
+            values.push(match gate {
+                Gate::Add(a, b) =&gt; values[a] + values[b],
+                Gate::Mul(a, b) =&gt; values[a] * values[b],
+                Gate::Sub(a, b) =&gt; values[a] - values[b],
+                Gate::Const(n) =&gt; Fr::from(n),
+            });
         }
         values
     }
 
-    pub fn evaluate(&amp;self, inputs: [Fr;2]) -&gt; Fr { self.trace(inputs)[self.output] }
+    pub fn evaluate(&amp;self, inputs: [Fr; 2]) -&gt; Fr {
+        self.trace(inputs)[self.output]
+    }
 }
 
 #[derive(Clone)]
-pub struct Circuit(pub Program, pub [Fr;2], pub Fr);
+pub struct Circuit(pub Program, pub [Fr; 2], pub Fr);
 
 impl ConstraintSynthesizer&lt;Fr&gt; for Circuit {
     fn generate_constraints(self, cs: ConstraintSystemRef&lt;Fr&gt;) -&gt; Result&lt;(), SynthesisError&gt; {
         let values = self.0.trace(self.1);
         let public = cs.new_input_variable(|| Ok(self.2))?;
-        let vars = values.iter().map(|v| cs.new_witness_variable(|| Ok(*v)))
+        let vars = values
+            .iter()
+            .map(|v| cs.new_witness_variable(|| Ok(*v)))
             .collect::&lt;Result&lt;Vec&lt;_&gt;, _&gt;&gt;()?;
-        for (i, &amp;Gate(mul,a,b)) in self.0.gates.iter().enumerate() {
-            let out = lc!() + vars[i+2];
-            if mul {
-                cs.enforce_constraint(lc!()+vars[a], lc!()+vars[b], out)?;
-            } else {
-                cs.enforce_constraint(lc!()+vars[a]+vars[b], lc!()+Variable::One, out)?;
+        for (i, &amp;gate) in self.0.gates.iter().enumerate() {
+            let out = lc!() + vars[i + 2];
+            let one = lc!() + Variable::One;
+            match gate {
+                Gate::Mul(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a], lc!() + vars[b], out)?,
+                Gate::Add(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a] + vars[b], one, out)?,
+                Gate::Sub(a, b) =&gt; cs.enforce_constraint(lc!() + vars[a] - vars[b], one, out)?,
+                Gate::Const(n) =&gt; {
+                    cs.enforce_constraint(lc!() + (Fr::from(n), Variable::One), one, out)?
+                }
             }
         }
-        cs.enforce_constraint(lc!()+vars[self.0.output], lc!()+Variable::One, lc!()+public)
+        cs.enforce_constraint(
+            lc!() + vars[self.0.output],
+            lc!() + Variable::One,
+            lc!() + public,
+        )
     }
 }
 
@@ -86,22 +138,27 @@ mod tests {
 
     #[test]
     fn duplicate_last_wire_and_false_claim() {
-        let p = Program::compile("mul 0 1\nadd 2 0\nmul 1 0").unwrap();
-        assert_eq!(p.constraints(),3);
-        let input = [Fr::from(3u64),Fr::from(4u64)];
-        assert_eq!(p.evaluate(input),Fr::from(12u64));
-        for n in [12u64,13] {
+        let p = Program::compile(&quot;mul 0 1\nadd 2 0\nmul 1 0&quot;).unwrap();
+        assert_eq!(p.constraints(), 3);
+        let input = [Fr::from(3u64), Fr::from(4u64)];
+        assert_eq!(p.evaluate(input), Fr::from(12u64));
+        for n in [12u64, 13] {
             let cs = ConstraintSystem::new_ref();
-            Circuit(p.clone(),input,Fr::from(n)).generate_constraints(cs.clone()).unwrap();
-            assert_eq!(cs.is_satisfied().unwrap(), n==12);
+            Circuit(p.clone(), input, Fr::from(n))
+                .generate_constraints(cs.clone())
+                .unwrap();
+            assert_eq!(cs.is_satisfied().unwrap(), n == 12);
         }
     }
 
     #[test]
     fn reject_forward_reference() {
-        assert!(Program::compile("mul 0 2").is_err());
+        assert!(Program::compile(&quot;mul 0 2&quot;).is_err());
     }
 }
+
+#[cfg(target_arch = &quot;wasm32&quot;)]
+mod browser;
 </code></pre><h2 id="cli">Proof commands</h2><a href="https://github.com/0x90-codes/axiom/blob/main/src/main.rs">src/main.rs ↗</a><pre tabindex="0"><code>use anyhow::{bail, ensure, Result};
 use ark_bls12_381::{Bls12_381, Fr};
 use ark_groth16::{prepare_verifying_key, Groth16, Proof, ProvingKey, VerifyingKey};
@@ -122,17 +179,17 @@ fn save(path: &amp;str, value: &amp;impl CanonicalSerialize) -&gt; Result&lt;()&
 fn read&lt;T: CanonicalDeserialize&gt;(path: &amp;str) -&gt; Result&lt;T&gt; {
     let mut buf = Vec::new();
     fs::File::open(path)?.take(4_194_305).read_to_end(&amp;mut buf)?;
-    ensure!(buf.len() &lt;= 4_194_304, "oversize input");
+    ensure!(buf.len() &lt;= 4_194_304, &quot;oversize input&quot;);
     let mut bytes = buf.as_slice();
     let result = T::deserialize_compressed(&amp;mut bytes)?;
-    ensure!(bytes.is_empty(), "trailing data");
+    ensure!(bytes.is_empty(), &quot;trailing data&quot;);
     Ok(result)
 }
 
 fn field(s: &amp;str) -&gt; Result&lt;Fr&gt; {
-    ensure!(!s.is_empty() &amp;&amp; s.len()&lt;=77 &amp;&amp; s.bytes().all(|b| b.is_ascii_digit()), "invalid scalar");
-    let x = Fr::from_str(s).map_err(|_| anyhow::anyhow!("invalid scalar"))?;
-    ensure!(s=="0" || x.to_string()==s, "expected canonical decimal");
+    ensure!(!s.is_empty() &amp;&amp; s.len()&lt;=77 &amp;&amp; s.bytes().all(|b| b.is_ascii_digit()), &quot;invalid scalar&quot;);
+    let x = Fr::from_str(s).map_err(|_| anyhow::anyhow!(&quot;invalid scalar&quot;))?;
+    ensure!(s==&quot;0&quot; || x.to_string()==s, &quot;expected canonical decimal&quot;);
     Ok(x)
 }
 
@@ -140,40 +197,40 @@ fn main() -&gt; Result&lt;()&gt; {
     let args: Vec&lt;_&gt; = env::args().skip(1).collect();
     let program = |file: &amp;str| Program::compile(&amp;fs::read_to_string(file)?);
     match args.as_slice() {
-        [cmd, file] if cmd=="compile" =&gt; {
+        [cmd, file] if cmd==&quot;compile&quot; =&gt; {
             let p = program(file)?;
-            println!("{} source gates, {} constraints including output",p.original,p.constraints());
+            println!(&quot;{} source gates, {} constraints including output&quot;,p.original,p.constraints());
         }
-        [cmd, file, pk, vk] if cmd=="setup" =&gt; {
+        [cmd, file, pk, vk] if cmd==&quot;setup&quot; =&gt; {
             let zero = Fr::from(0u64);
             let c = Circuit(program(file)?, [zero;2], zero);
             let key = Backend::generate_random_parameters_with_reduction(c, &amp;mut OsRng)?;
             save(pk,&amp;key)?;
             save(vk,&amp;key.vk)?;
         }
-        [cmd, file, pk, proof] if cmd=="prove" =&gt; {
+        [cmd, file, pk, proof] if cmd==&quot;prove&quot; =&gt; {
             let p = program(file)?;
             let line = std::io::stdin().lines().next().transpose()?.unwrap_or_default();
             let words: Vec&lt;_&gt; = line.split_whitespace().collect();
-            ensure!(words.len()==2, "provide two decimal inputs on stdin");
+            ensure!(words.len()==2, &quot;provide two decimal inputs on stdin&quot;);
             let input = [field(words[0])?, field(words[1])?];
             let y = p.evaluate(input);
             let key: ProvingKey&lt;Bls12_381&gt; = read(pk)?;
             let proof_obj = Backend::create_random_proof_with_reduction(
                 Circuit(p,input,y), &amp;key, &amp;mut OsRng)?;
             ensure!(Backend::verify_proof(&amp;prepare_verifying_key(&amp;key.vk),&amp;proof_obj,&amp;[y])?,
-                    "proof did not verify against this key");
+                    &quot;proof did not verify against this key&quot;);
             save(proof,&amp;proof_obj)?;
-            println!("{}",if y==Fr::from(0u64) { "0".to_string() } else { y.to_string() });
+            println!(&quot;{}&quot;,if y==Fr::from(0u64) { &quot;0&quot;.to_string() } else { y.to_string() });
         }
-        [cmd,vk,proof,y] if cmd=="verify" =&gt; {
+        [cmd,vk,proof,y] if cmd==&quot;verify&quot; =&gt; {
             let key: VerifyingKey&lt;Bls12_381&gt; = read(vk)?;
             let pi: Proof&lt;Bls12_381&gt; = read(proof)?;
             ensure!(Backend::verify_proof(&amp;prepare_verifying_key(&amp;key),&amp;pi,&amp;[field(y)?])?,
-                    "proof rejected");
-            println!("Verified");
+                    &quot;proof rejected&quot;);
+            println!(&quot;Verified&quot;);
         }
-        _ =&gt; bail!("axiom compile FILE | setup FILE PK VK | prove FILE PK PROOF | verify VK PROOF OUTPUT")
+        _ =&gt; bail!(&quot;axiom compile FILE | setup FILE PK VK | prove FILE PK PROOF | verify VK PROOF OUTPUT&quot;)
     }
     Ok(())
 }

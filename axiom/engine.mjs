@@ -11,15 +11,29 @@ export function compile(source,x,y,share=true){
     if(!raw.trim())continue;
     const tokens=raw.trim().split(/\s+/);
     const [op,a,b]=tokens;
-    if(tokens.length!==3||!['mul','add'].includes(op)||![a,b].every(v=>/^\d+$/.test(v)&& +v<wires.length))
-      throw Error('Line '+(i+1)+' needs add or mul and two earlier wire numbers.');
+    if(op==='const'){
+      if(tokens.length!==2||!/^\d+$/.test(a)||BigInt(a)>4294967295n)
+        throw Error('Expected an unsigned 32-bit constant.');
+      if(wires.length>=66)throw Error('Limit reached. Use at most 64 gates.');
+      const value=BigInt(a), key='const/'+value, id=wires.length;
+      let node=share&&seen.get(key);
+      if(node) node.refs.push(id);
+      else {
+        node={op,value,id,depth:0,refs:[id]};
+        seen.set(key,node);nodes.push(node);
+      }
+      wires.push(node);
+      continue;
+    }
+    if(tokens.length!==3||!['mul','add','sub'].includes(op)||![a,b].every(v=>/^\d+$/.test(v)&& +v<wires.length))
+      throw Error('Line '+(i+1)+' needs add, sub or mul and two earlier wire numbers.');
     if(wires.length>=66)throw Error('Limit reached. Use at most 64 gates.');
     const left=wires[+a],right=wires[+b],id=wires.length;
-    const key=[op,Math.min(left.id,right.id),Math.max(left.id,right.id)].join('/');
+    const key=(op==='sub'?[op,left.id,right.id]:[op,Math.min(left.id,right.id),Math.max(left.id,right.id)]).join('/');
     let node=share&&seen.get(key);
     if(node)node.refs.push(id);
     else{
-      const value=(op==='mul'?left.value*right.value:left.value+right.value)%P;
+      const value=(op==='mul'?left.value*right.value:op==='sub'?left.value+P-right.value:left.value+right.value)%P;
       node={op,id,value,left,right,depth:1+Math.max(left.depth,right.depth),refs:[id]};
       seen.set(key,node);nodes.push(node);
     }

@@ -1,4 +1,4 @@
-import {compile} from './engine.mjs';
+import {evaluate} from './language.mjs';
 const $ = id => document.getElementById(id);
 const message = text => { $('verdict').textContent = text; };
 let worker, key, proof, epoch = 0;
@@ -50,7 +50,7 @@ if ($('prove')) {
     try {
       const source = $('source').value, x = $('x').value, y = $('y').value;
       if (source.length>8192) throw Error('Limit the source to 8192 characters.');
-      const output = String(compile(source,x,y,true).output.value);
+      const output = String(evaluate(source,x,y,true).output.value);
       message('Running setup, proving and checking locally…');
       run({mode:'prove',source,x,y,output}, result => {
         key = result.key;
