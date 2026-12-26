@@ -65,8 +65,7 @@ function refresh(){
       el('ledger').append(row);
     });
     el('answer').textContent=String(c.output.value);
-    const saved = c.wires.length - c.nodes.length;
-    el('count').textContent = `${c.constraints} constraints including output · ${saved} ${saved === 1 ? 'gate' : 'gates'} saved`;
+    el('count').textContent=c.constraints+' constraints including output · '+(c.wires.length-c.nodes.length)+((c.wires.length-c.nodes.length)===1?' gate saved':' gates saved');
     draw(c,selected!==null&&selected<c.wires.length?selected:c.wires.length-1);
     save.disabled=false;
   }catch(error){el('status').textContent=error.message;save.disabled=true}

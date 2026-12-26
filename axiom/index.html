@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Axiom — Circuit notebook</title><link rel="stylesheet" href="paper.css">
+<title>Axiom — Circuit notebook</title><link rel="stylesheet" href="paper.css?v=2">
 <script type="module" src="notebook.mjs"></script></head>
 <body>
-<header style="flex-wrap:wrap"><a href="index.html">01 / Circuit</a><a href="proof.html">02 / Prove &amp; verify</a><a href="source.html">03 / Read code</a><a href="https://github.com/0x90-codes/axiom/tree/main/src">Rust on GitHub ↗</a></header>
+<header style="flex-wrap:wrap"><a href="index.html">01 / Circuit</a><a href="proof.html">02 / Verify files</a><a href="source.html">03 / Read code</a><a href="https://github.com/0x90-codes/axiom/tree/main/src">Rust on GitHub ↗</a></header>
 <main>
 <div class="mast"><h1>Axiom<span>.</span></h1><p>Arithmetic circuit notebook<br><i>BLS12-381 scalar field</i></p></div>
-<p style="max-width:71ch;margin:0 0 2rem">Axiom lets you prove that you know two inputs that give a public result. Try 3 and 4 below. The circuit computes 2 × 3² + 4² = 34. This page shows every step. <a href="proof.html">Make the proof locally with Rust →</a></p><div class="bench">
+<p style="max-width:71ch;margin:0 0 2rem">Axiom lets you prove that you know two inputs that give a public result. Try 3 and 4 below. The circuit computes 2 × 3² + 4² = 34. Generate a Groth16 proof here, then try verifying it against 35. <a href="#lab">Proof desk ↓</a></p><div class="bench">
 <section class="editor">
 <label for="example">Program</label>
 <select id="example"><option>Repeated square</option><option>Sum of cubes</option><option>Squared sum</option></select>
@@ -18,7 +18,7 @@ mul 0 0
 add 4 5</textarea>
 <div class="pair"><label>Wire 0<input id="x" inputmode="numeric" value="3"></label><label>Wire 1<input id="y" inputmode="numeric" value="4"></label></div>
 <p class="hint">Use sample values only. Each line creates the next wire, starting at 2.</p>
-<button id="save">Download source ↓</button>
+<button id="prove">Generate proof →</button><p class="hint">Fresh local setup · shared gates · sample inputs only. Your inputs are visible in this notebook.</p><button id="save">Download source ↓</button>
 </section>
 <section class="drawing">
 <div class="strip"><h2>Wiring</h2><label><input id="share" type="checkbox" checked> Share repeated gates</label></div>
@@ -26,12 +26,20 @@ add 4 5</textarea>
 <div id="status" role="status"></div>
 </section>
 </div>
-<div class="lower">
+<section id="lab" aria-label="Proof verification">
+<div><h2>Proof desk</h2><p id="verdict" role="status">Generate a proof or load both files.</p><p id="timing"></p>
+<div id="exports" hidden><button id="saveProof">Proof ↓ 192 B</button> <button id="saveKey">Key ↓ 440 B</button></div>
+<p id="fingerprint"></p><button hidden id="cancel">Cancel</button></div>
+<div><label>Public result<input id="claim" autocomplete="off" inputmode="numeric" maxlength="77" placeholder="34"></label>
+<button id="verify">Verify proof</button><details><summary>Load a proof from disk</summary>
+<label>Verification key (.vk)<input id="vk" type="file"></label><label>Proof (.proof)<input id="pi" type="file"></label></details>
+<p class="hint">A verdict applies only to the supplied key and result. Check the key fingerprint against an independent trusted copy. Anyone can create a new setup.</p></div></section>
+<script type="module" src="lab.mjs"></script><div class="lower">
 <section><h2>Wire ledger</h2><p class="hint">Choose a row to trace its inputs.</p><div id="ledger"></div></section>
 <section><h2>Public output</h2><output id="answer"></output>
 <p id="count"></p>
 <details><summary>How to read this circuit</summary><p>The two initial wires hold field values. <code>mul 0 1</code> multiplies them. <code>add 2 0</code> adds the first input to that product. The last source line is the output. The red path follows your selected wire.</p><p>Each distinct gate consumes one constraint, plus one for the public output. The Rust compiler always shares duplicates. Uncheck sharing to compare the unoptimized layout.</p></details>
-<details><summary>Generate a proof locally</summary><p>This page evaluates examples only. No witness is included in the download. In the <a href="https://github.com/0x90-codes/axiom">Rust repository</a>, move your download to the project root. Use fresh key paths for each setup.</p>
+<details><summary>Use the Rust CLI</summary><p>For CLI proving, download the circuit. No witness is included in the download. In the <a href="https://github.com/0x90-codes/axiom">Rust repository</a>, move your download to the project root. Use fresh key paths for each setup.</p>
 <pre>cargo build --release
 a=target/release/axiom
 $a setup circuit.ax run.pk run.vk
@@ -40,3 +48,4 @@ $a verify run.vk run.proof "$out"</pre><p>The command uses sample inputs 3 and 4
 </section>
 </div></main>
 </body></html>
+

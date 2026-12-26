@@ -42,3 +42,16 @@ output{font:40px Georgia,serif;overflow-wrap:anywhere;color:var(--red)}
 details{border-top:1px solid var(--rule);padding:12px 0}
 pre{overflow:auto;font-size:14px}
 @media(max-width:760px){.bench,.lower{display:block}.editor{border:0;padding:15px 0}.strip,#status{padding:14px 0}.mast p{font-size:13px}.mast{flex-wrap:wrap;padding:18px 0}.lower section{margin-bottom:32px}.strip label{font-size:13px}#plot{height:325px;min-height:0}textarea{height:145px}}
+#lab{display:grid;grid-template-columns:1fr 1fr;gap:5vw;border-top:2px solid;padding:28px 0;scroll-margin-top:12px}
+#lab>div{min-width:0}
+#lab p{margin:12px 0;overflow-wrap:anywhere}
+#lab details{margin-top:16px}
+#lab summary{margin-bottom:14px}
+#lab label{display:block;font-weight:bold}
+#lab input{background:#fffdf6}
+#timing,#fingerprint{font:13px/1.5 monospace}
+#verdict{font:24px/1.25 Georgia,serif;color:var(--red)}
+#prove,#verify{background:var(--red);color:white;width:100%;border:none;margin:12px 0;padding:13px}
+#prove:hover,#verify:hover{background:var(--ink)}
+#exports button{margin-bottom:6px}
+@media(max-width:760px){#lab{grid-template-columns:100%}header{gap:10px;font-size:13px}}
