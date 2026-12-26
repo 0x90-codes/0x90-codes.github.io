@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Axiom — Circuit notebook</title><link rel="stylesheet" href="paper.css">
+<script type="module" src="notebook.mjs"></script></head>
+<body>
+<header><a href="https://0x90-codes.github.io/">0x90-codes</a><a href="https://github.com/0x90-codes/axiom">Source ↗</a></header>
+<main>
+<div class="mast"><h1>Axiom<span>.</span></h1><p>Arithmetic circuit notebook<br><i>BLS12-381 scalar field</i></p></div>
+<div class="bench">
+<section class="editor">
+<label for="example">Program</label>
+<select id="example"><option>Repeated square</option><option>Sum of cubes</option><option>Squared sum</option></select>
+<label for="source">Source · .ax</label>
+<textarea id="source" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off">mul 0 0
+mul 1 1
+add 2 3
+mul 0 0
+add 4 5</textarea>
+<div class="pair"><label>Wire 0<input id="x" inputmode="numeric" value="3"></label><label>Wire 1<input id="y" inputmode="numeric" value="4"></label></div>
+<p class="hint">Use sample values only. Each line creates the next wire, starting at 2.</p>
+<button id="save">Download source ↓</button>
+</section>
+<section class="drawing">
+<div class="strip"><h2>Wiring</h2><label><input id="share" type="checkbox" checked> Share repeated gates</label></div>
+<div id="plot" tabindex="0" aria-label="Circuit diagram. Select a wire below to inspect its dependencies."></div>
+<div id="status" role="status"></div>
+</section>
+</div>
+<div class="lower">
+<section><h2>Wire ledger</h2><p class="hint">Choose a row to trace its inputs.</p><div id="ledger"></div></section>
+<section><h2>Public output</h2><output id="answer"></output>
+<p id="count"></p>
+<details><summary>How to read this circuit</summary><p>The two initial wires hold field values. <code>mul 0 1</code> multiplies them. <code>add 2 0</code> adds the first input to that product. The last source line is the output. The red path follows your selected wire.</p><p>Each distinct gate consumes one constraint, plus one for the public output. The Rust compiler always shares duplicates. Uncheck sharing to compare the unoptimized layout.</p></details>
+<details><summary>Generate a proof locally</summary><p>This page evaluates examples only. No witness is included in the download. In the <a href="https://github.com/0x90-codes/axiom">Rust repository</a>, move your download to the project root. Use fresh key paths for each setup.</p>
+<pre>cargo build --release
+a=target/release/axiom
+$a setup circuit.ax run.pk run.vk
+out=$(echo '3 4' | $a prove circuit.ax run.pk run.proof)
+$a verify run.vk run.proof "$out"</pre><p>The command uses sample inputs 3 and 4. Verification requires a trusted verification key.</p></details>
+</section>
+</div></main>
+</body></html>
